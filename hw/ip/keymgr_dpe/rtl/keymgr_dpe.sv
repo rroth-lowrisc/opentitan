@@ -296,8 +296,8 @@ module keymgr_dpe
   logic sideload_sel_err;
   logic key_version_vld;
   logic dest_sel_oob;
-  logic slot_src_sel_oob;
-  logic slot_dst_sel_oob;
+  logic slot_src_sel_err;
+  logic slot_dst_sel_err;
   logic kdf_engine_mubi_err;
 
   keymgr_dpe_metadata_slot_t [NumInstHwSlot-1:0] metadata;
@@ -377,20 +377,31 @@ module keymgr_dpe
   logic invalid_advance;
   mubi4_t enforce_sw_binding_err;
 
-  // Indicate Out-of-Bound for source / destination selection if the request matches
-  // a non-instantiated slot.
-  if (NumInstHwSlot < NumMaxHwSlot) begin : gen_oob_slot_selection
-    assign slot_src_sel_oob = (reg2hw.control_shadowed.slot_src_sel.q >= NumInstHwSlot);
-    assign slot_dst_sel_oob = (reg2hw.control_shadowed.slot_dst_sel.q >= NumInstHwSlot);
-  end else begin : gen_no_oob_slot_selection
-    assign slot_src_sel_oob = 1'b0;
-    assign slot_dst_sel_oob = 1'b0;
-  end
   keymgr_dpe_slot_idx_e slot_src_sel_trunc, slot_dst_sel_trunc;
+  keymgr_dpe_slot_idx_e slot_src_sel_shadowed_trunc, slot_dst_sel_shadowed_trunc;
   assign slot_src_sel_trunc =
       keymgr_dpe_slot_idx_e'(reg2hw.control_shadowed.slot_src_sel.q);
+  assign slot_src_sel_shadowed_trunc =
+      keymgr_dpe_slot_idx_e'(reg2hw.control_shadowed.slot_src_sel_shadowed.q);
   assign slot_dst_sel_trunc =
       keymgr_dpe_slot_idx_e'(reg2hw.control_shadowed.slot_dst_sel.q);
+  assign slot_dst_sel_shadowed_trunc =
+      keymgr_dpe_slot_idx_e'(reg2hw.control_shadowed.slot_dst_sel_shadowed.q);
+
+  // Flag an invalid source / destination slot selection. A selection is invalid if
+  // `SLOT_*_SEL` or `SLOT_*_SEL_SHADOWED` selects a non-instantiated slot or if
+  // `SLOT_*_SEL` and `SLOT_*_SEL_SHADOWED` differ.
+  if (NumInstHwSlot < NumMaxHwSlot) begin : gen_err_and_oob_slot_selection
+    assign slot_src_sel_err = (reg2hw.control_shadowed.slot_src_sel.q >= NumInstHwSlot) ||
+                              (reg2hw.control_shadowed.slot_src_sel_shadowed.q >= NumInstHwSlot) ||
+                              (slot_src_sel_trunc != slot_src_sel_shadowed_trunc);
+    assign slot_dst_sel_err = (reg2hw.control_shadowed.slot_dst_sel.q >= NumInstHwSlot) ||
+                              (reg2hw.control_shadowed.slot_dst_sel_shadowed.q >= NumInstHwSlot) ||
+                              (slot_dst_sel_trunc != slot_dst_sel_shadowed_trunc);
+  end else begin : gen_err_slot_selection
+    assign slot_src_sel_err = slot_src_sel_trunc != slot_src_sel_shadowed_trunc;
+    assign slot_dst_sel_err = slot_dst_sel_trunc != slot_dst_sel_shadowed_trunc;
+  end
 
   // SEC_CM: INTERNAL.KEY.SW_NOACCESS
   keymgr_dpe_ctrl # (
@@ -416,8 +427,10 @@ module keymgr_dpe
     .op_i(keymgr_dpe_ops_e'(reg2hw.control_shadowed.operation.q)),
     .load_root_key_lock_i(mubi4_t'(reg2hw.load_root_key_lock.q)),
     .load_secondary_root_key_lock_i(mubi4_t'(reg2hw.load_secondary_root_key_lock.q)),
-    .slot_src_sel_i(slot_src_sel_trunc),
-    .slot_dst_sel_i(slot_dst_sel_trunc),
+    .slot_src_sel_data_i(slot_src_sel_trunc),
+    .slot_dst_sel_data_i(slot_dst_sel_trunc),
+    .slot_src_sel_ecc_i(slot_src_sel_shadowed_trunc),
+    .slot_dst_sel_ecc_i(slot_dst_sel_shadowed_trunc),
     .slot_policy_i(keymgr_dpe_policy_t'(reg2hw.slot_policy)),
     .enforce_sw_binding_err_i(enforce_sw_binding_err),
     .max_key_version_i(reg2hw.max_key_ver_shadowed),
@@ -452,8 +465,8 @@ module keymgr_dpe
     .kmac_cmd_err_i(kmac_cmd_err),
     .kmac_data_i(kmac_data_truncated),
     .dest_sel_oob_i(dest_sel_oob),
-    .slot_src_sel_oob_i(slot_src_sel_oob),
-    .slot_dst_sel_oob_i(slot_dst_sel_oob)
+    .slot_src_sel_err_i(slot_src_sel_err),
+    .slot_dst_sel_err_i(slot_dst_sel_err)
   );
 
   assign hw2reg.start.d  = '0;

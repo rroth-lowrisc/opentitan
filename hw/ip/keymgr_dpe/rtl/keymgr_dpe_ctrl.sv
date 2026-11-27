@@ -40,8 +40,10 @@ module keymgr_dpe_ctrl
   input keymgr_dpe_ops_e op_i,
   input mubi4_t load_root_key_lock_i,
   input mubi4_t load_secondary_root_key_lock_i,
-  input [NumInstHwSlotWidth-1:0] slot_src_sel_i,
-  input [NumInstHwSlotWidth-1:0] slot_dst_sel_i,
+  input logic [NumInstHwSlotWidth-1:0] slot_src_sel_data_i,
+  input logic [NumInstHwSlotWidth-1:0] slot_dst_sel_data_i,
+  input logic [NumInstHwSlotWidth-1:0] slot_src_sel_ecc_i,
+  input logic [NumInstHwSlotWidth-1:0] slot_dst_sel_ecc_i,
   input keymgr_dpe_policy_t slot_policy_i,
   input mubi4_t enforce_sw_binding_err_i,
    // `max_key_version_i` is stored during advance to be compared with `key_version_i` during
@@ -97,10 +99,10 @@ module keymgr_dpe_ctrl
   output logic prng_reseed_req_o,
   output logic prng_en_o,
 
-  // Out-of-bound checks
+  // Out-of-bound check for the destination and slot selection errors
   input logic dest_sel_oob_i,
-  input logic slot_src_sel_oob_i,
-  input logic slot_dst_sel_oob_i
+  input logic slot_src_sel_err_i,
+  input logic slot_dst_sel_err_i
 );
 
   localparam int EntropyWidth = LfsrWidth / 2;
@@ -259,6 +261,13 @@ module keymgr_dpe_ctrl
   assign prng_en_o = random_req | wipe_req | prng_en_dis_inv_q[0];
 
   //////////////////////////
+  // ECC
+  //////////////////////////
+
+  logic unused_shadow_selection;
+  assign unused_shadow_selection = ^{slot_src_sel_ecc_i, slot_dst_sel_ecc_i};
+
+  //////////////////////////
   // Main Control FSM
   //////////////////////////
 
@@ -298,14 +307,14 @@ module keymgr_dpe_ctrl
   end
 
   keymgr_dpe_policy_t active_slot_policy;
-  assign active_key_slot_o      = key_slots_q[slot_src_sel_i];
+  assign active_key_slot_o      = key_slots_q[slot_src_sel_data_i];
   assign active_slot_policy     = active_key_slot_o.key_policy;
 
   assign data_valid_o = op_ack & gen_key_op & ~invalid_op;
   assign wipe_key_o = update_sel == SlotWipeAll;
 
   logic destination_slot_valid;
-  assign destination_slot_valid = key_slots_q[slot_dst_sel_i].valid;
+  assign destination_slot_valid = key_slots_q[slot_dst_sel_data_i].valid;
 
   // Determine the boot stage for the next DPE context derivation.
   // If there are only two boot stages, BootStageCreatorInt and BootStageOwnerInt will be omitted
@@ -335,10 +344,10 @@ module keymgr_dpe_ctrl
       // keymgr slots, so that the sensitive secret values that loaded later are protected against
       // simple Hamming weight leakages.
       SlotDestRandomize: begin
-        key_slots_d[slot_dst_sel_i] = '0;
+        key_slots_d[slot_dst_sel_data_i] = '0;
         for (int j = 0; j < Shares; j++) begin
           // Initialize pre-UDS value with equal randomness for SCA resistance
-          key_slots_d[slot_dst_sel_i].key[j][cnt*EntropyWidth +: EntropyWidth] = entropy_i[0];
+          key_slots_d[slot_dst_sel_data_i].key[j][cnt*EntropyWidth +: EntropyWidth] = entropy_i[0];
         end
       end
 
@@ -346,35 +355,35 @@ module keymgr_dpe_ctrl
       // explicitly invoked by the `Load root key` operation. This allows the keymgr_dpe to store
       // the root_key (provided by the otp) into the selected destination slot.
       SlotLoadRoot: begin
-        key_slots_d[slot_dst_sel_i].valid = 1;
-        key_slots_d[slot_dst_sel_i].boot_stage = BootStageCreator;
-        key_slots_d[slot_dst_sel_i].key[0] ^= root_key_i.key[0];
-        key_slots_d[slot_dst_sel_i].key[1] ^= root_key_i.key[1];
-        key_slots_d[slot_dst_sel_i].max_key_version = DEFAULT_UDS_MAX_KEY_VERSION;
-        key_slots_d[slot_dst_sel_i].key_policy = DEFAULT_UDS_POLICY;
+        key_slots_d[slot_dst_sel_data_i].valid = 1;
+        key_slots_d[slot_dst_sel_data_i].boot_stage = BootStageCreator;
+        key_slots_d[slot_dst_sel_data_i].key[0] ^= root_key_i.key[0];
+        key_slots_d[slot_dst_sel_data_i].key[1] ^= root_key_i.key[1];
+        key_slots_d[slot_dst_sel_data_i].max_key_version = DEFAULT_UDS_MAX_KEY_VERSION;
+        key_slots_d[slot_dst_sel_data_i].key_policy = DEFAULT_UDS_POLICY;
       end
 
       // `SlotLoadSecondaryRoot` is only used by the SW-invoked `Load secondary root key` operation.
       // It stores the secondary root key into the selected destination slot, allowing the
       // keymgr_dpe to derive a second, independent DICE hierarchy.
       SlotLoadSecondaryRoot: begin
-        key_slots_d[slot_dst_sel_i].valid = 1;
-        key_slots_d[slot_dst_sel_i].boot_stage = BootStageCreator;
-        key_slots_d[slot_dst_sel_i].key[0] ^= secondary_root_key_i.key[0];
-        key_slots_d[slot_dst_sel_i].key[1] ^= secondary_root_key_i.key[1];
-        key_slots_d[slot_dst_sel_i].max_key_version = DEFAULT_UDS_MAX_KEY_VERSION;
-        key_slots_d[slot_dst_sel_i].key_policy = DEFAULT_UDS_POLICY;
+        key_slots_d[slot_dst_sel_data_i].valid = 1;
+        key_slots_d[slot_dst_sel_data_i].boot_stage = BootStageCreator;
+        key_slots_d[slot_dst_sel_data_i].key[0] ^= secondary_root_key_i.key[0];
+        key_slots_d[slot_dst_sel_data_i].key[1] ^= secondary_root_key_i.key[1];
+        key_slots_d[slot_dst_sel_data_i].max_key_version = DEFAULT_UDS_MAX_KEY_VERSION;
+        key_slots_d[slot_dst_sel_data_i].key_policy = DEFAULT_UDS_POLICY;
       end
 
       // `SlotLoadFromKmac` is used at the end of a successful advance operation, so that the
       // digest computed by KMAC is stored in the specified keymgr slot as the key value of DPE.
       SlotLoadFromKmac: begin
         // Again the following check should go to FSM not this MUX!
-        key_slots_d[slot_dst_sel_i].valid = 1;
-        key_slots_d[slot_dst_sel_i].key = kmac_data_i;
-        key_slots_d[slot_dst_sel_i].max_key_version = max_key_version_i;
-        key_slots_d[slot_dst_sel_i].boot_stage = next_boot_stage;
-        key_slots_d[slot_dst_sel_i].key_policy = slot_policy_i;
+        key_slots_d[slot_dst_sel_data_i].valid = 1;
+        key_slots_d[slot_dst_sel_data_i].key = kmac_data_i;
+        key_slots_d[slot_dst_sel_data_i].max_key_version = max_key_version_i;
+        key_slots_d[slot_dst_sel_data_i].boot_stage = next_boot_stage;
+        key_slots_d[slot_dst_sel_data_i].key_policy = slot_policy_i;
       end
 
       // `SlotErase` is used for erasing the slot selected by destination slot CSR. Erasing is a
@@ -385,10 +394,10 @@ module keymgr_dpe_ctrl
       // This is different than `SlotWipeAll`, which removes all secrets inside keymgr_DPE when
       // a fault is observed.
       SlotErase: begin
-        key_slots_d[slot_dst_sel_i] = '0;
+        key_slots_d[slot_dst_sel_data_i] = '0;
         for (int j = 0; j < Shares; j++) begin
           // Clear all shares with equal randomness for SCA resistance
-          key_slots_d[slot_dst_sel_i].key[j][cnt*EntropyWidth +: EntropyWidth] = entropy_i[0];
+          key_slots_d[slot_dst_sel_data_i].key[j][cnt*EntropyWidth +: EntropyWidth] = entropy_i[0];
         end
       end
 
@@ -509,14 +518,14 @@ module keymgr_dpe_ctrl
       StCtrlDpeReset: begin
         // The only accepted operation in this state is the initial advance which latches the
         // creator root key into the slot selected by `SLOT_DST_SEL`. A request is invalid if
-        // keymgr_dpe is disabled or if `SLOT_DST_SEL` selects a slot at or above `NumInstHwSlot`.
-        invalid_op = op_start_i & (~en_i | en_i & ((op_i != OpDpeAdvance) | slot_dst_sel_oob_i));
+        // keymgr_dpe is disabled or if the destination slot selection is invalid.
+        invalid_op = op_start_i & (~en_i | en_i & ((op_i != OpDpeAdvance) | slot_dst_sel_err_i));
 
         // if there was a structural fault before anything then move to invalid directly
         if (inv_state) begin
           state_d = StCtrlDpeInvalid;
           prng_en_dis_inv_set = 1'b1;
-        end else if (advance_cmd && !slot_dst_sel_oob_i) begin
+        end else if (advance_cmd && !slot_dst_sel_err_i) begin
           state_d = StCtrlDpeEntropyReseed;
         end
       end
@@ -734,39 +743,39 @@ module keymgr_dpe_ctrl
   // in-place update. Therefore, src and dst must be the same.
   logic invalid_retain_parent;
   assign invalid_retain_parent = active_slot_policy.retain_parent ?
-                           (slot_src_sel_i == slot_dst_sel_i | destination_slot_valid) :
-                           (slot_src_sel_i != slot_dst_sel_i);
+                           (slot_src_sel_data_i == slot_dst_sel_data_i | destination_slot_valid) :
+                           (slot_src_sel_data_i != slot_dst_sel_data_i);
 
   assign invalid_advance = adv_req & (invalid_allow_child    |
                                       invalid_src_slot       |
                                       invalid_retain_parent  |
                                       invalid_kdf_engine     |
                                       enforce_sw_binding_err |
-                                      slot_src_sel_oob_i     |
-                                      slot_dst_sel_oob_i);
+                                      slot_src_sel_err_i     |
+                                      slot_dst_sel_err_i);
 
   assign invalid_erase = erase_req & (~destination_slot_valid |
-                                      slot_dst_sel_oob_i);
+                                      slot_dst_sel_err_i);
 
   assign invalid_gen = gen_req & (invalid_src_slot                 |
                                   invalid_kdf_engine               |
                                   ~active_slot_policy.allow_keygen |
                                   ~key_version_vld_o               |
                                   dest_sel_oob_i                   |
-                                  slot_src_sel_oob_i);
+                                  slot_src_sel_err_i);
 
   // SEC_CM: LOAD_ROOT_KEY_LOCK.CTRL.LOCK_MUBI
   assign invalid_load = load_req & (~root_key_i.valid                           |
                                     destination_slot_valid                      |
                                     mubi4_test_true_loose(load_root_key_lock_i) |
-                                    slot_dst_sel_oob_i);
+                                    slot_dst_sel_err_i);
 
   // SEC_CM: LOAD_SECONDARY_ROOT_KEY_LOCK.CTRL.LOCK_MUBI
   assign invalid_secondary_load = load_secondary_req & (
       ~secondary_root_key_i.valid                           |
       destination_slot_valid                                |
       mubi4_test_true_loose(load_secondary_root_key_lock_i) |
-      slot_dst_sel_oob_i
+      slot_dst_sel_err_i
   );
 
   // Reject advance and generate if SW committed an invalid mubi value to KDF_ENGINE_SHADOWED.
@@ -781,8 +790,8 @@ module keymgr_dpe_ctrl
                              invalid_retain_parent  |
                              invalid_kdf_engine     |
                              enforce_sw_binding_err |
-                             slot_src_sel_oob_i     |
-                             slot_dst_sel_oob_i;
+                             slot_src_sel_err_i     |
+                             slot_dst_sel_err_i;
 
   // Exportable DPE is not yet implemented, so mark it unused for lint.
   logic unused_exportable_bit;
@@ -834,13 +843,13 @@ module keymgr_dpe_ctrl
   // Assertions
   /////////////////////////////////
 
-  // Ensure no slot update (either read or write) occurs when the corresponding out-of-bound
-  // signal is asserted.
-  `ASSERT(DstOobNoSlotWrite_A,
+  // Ensure no slot update (either read or write) occurs when the corresponding slot selection
+  // error signal is asserted.
+  `ASSERT(DstSelErrNoSlotWrite_A,
       update_sel inside {SlotDestRandomize, SlotLoadRoot, SlotLoadSecondaryRoot,
                          SlotLoadFromKmac, SlotErase}
-      |-> !slot_dst_sel_oob_i)
-  `ASSERT(SrcOobNoKeyRelease_A, release_real_key || data_valid_o |-> !slot_src_sel_oob_i)
+      |-> !slot_dst_sel_err_i)
+  `ASSERT(SrcSelErrNoKeyRelease_A, release_real_key || data_valid_o |-> !slot_src_sel_err_i)
 
   // TODO(#384): Revisit assertions.
   // 1) Can these assertions be rewritten for keymgr_dpe context?
