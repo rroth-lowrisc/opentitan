@@ -87,6 +87,23 @@ Once `METADATA_READ_LOCK` is set, both registers read as zero for all slots unti
 Both registers are replicated `NumMaxHwSlot` times but only indices below `NumInstHwSlot` correspond to an actual hardware slot, the remaining slots are bound to `0`.
 `METADATA_LOW.MAX_KEY_VERSION` reports `max_key_version`, while `METADATA_HIGH` reports `valid`, `boot_stage` and `key_policy` subfields respectively.
 
+### Hardening
+
+Each slot is protected by ECC over its metadata, the slot index and key share 0.
+Share 1 is not covered, as faulting it alone only yields an invalid key.
+
+The ECC is written when a slot becomes valid, either by loading a root key or receiving a digest from the [KDF engine](#kdf-engine-selection).
+It is checked when an advance or key generation operation consumes the source slot.
+A mismatch rejects the operation, sets `FAULT_STATUS.KEY_ECC`, raises a fatal alert and moves keymgr_dpe to the [`Invalid`](#invalid) state.
+
+#### Slot Selection
+
+`SLOT_SRC_SEL` and `SLOT_DST_SEL` each have a redundant copy, `SLOT_SRC_SEL_SHADOWED` and `SLOT_DST_SEL_SHADOWED`, which software must write to the same value.
+`SLOT_*_SEL` selects the slot and is part of the ECC, while `SLOT_*_SEL_SHADOWED` selects where the ECC is stored.
+A fault on either copy therefore causes an ECC mismatch instead of silently redirecting a read or write to another slot.
+A slot selection is valid only if both copies are equal and below `NumInstHwSlot`.
+Otherwise, the operation is rejected with `ERR_CODE.INVALID_OP` and no slot is modified.
+
 ## Key Manager State
 
 The key manager working state represents the current working state of the key manager and it is decoupled from the DICE hierarchy.
@@ -202,12 +219,13 @@ In other words, `retain_parent = false` forces SW to request in-place update, wh
 When there is no fault and the enable signal is active by life cycle controller, the validity of an advance operation is defined as follows:
 
 * If keymgr_dpe is in `Reset` state (i.e. the first advance call that latches UDS), then an advance operation is valid if all of the following conditions are satisfied (AND clause):
-  * `CONTROL_SHADOWED.SLOT_DST_SEL` is below `NumInstHwSlot`.
+  * The destination slot is a [valid slot selection](#slot-selection).
   * The OTP creator root key is valid during the clock cycle keymgr_DPE tries to latch it.
 * If keymgr_dpe is in `Available` state, then an advance operation is valid if all of the following conditions are satisfied (AND clause):
   * Keymgr_DPE is in `Available` state.
-  * `CONTROL_SHADOWED.SLOT_SRC_SEL` and `CONTROL_SHADOWED.SLOT_DST_SEL` are both below `NumInstHwSlot`.
+  * The source and destination slots are both a [valid slot selection](#slot-selection).
   * `valid = true` for the source slot.
+  * The source slot passes its [ECC check](#hardening).
   * `allow_child = true` for the source slot.
   * If `retain_parent = true`, then the source and the destination slots are different.
   * If `retain_parent = true`, then the destination slot is not valid (i.e. `valid = 0`).
@@ -237,8 +255,9 @@ The only difference is that the input messages are 0-padded to another length pa
 
 Key generation request is valid if all of the following conditions are satisfied (AND clause):
 * The internal FSM is in `Available` state. Namely, keymgr_dpe rejects key generation requests during `Invalid`/`Disabled` as they are inactive states, and during `Reset` for not having latched the UDS key yet.
-* The selected source slot is below `NumInstHwSlot`.
+* The source slot is a [valid slot selection](#slot-selection).
 * The selected source slot is valid.
+* The source slot passes its [ECC check](#hardening).
 * `allow_keygen = true` for the source slot.
 * `KEY_VERSION` is less than or equal to `max_key_version` of the source slot.
 * `DEST_SEL` contains one of the five valid sideload destinations (None, AES, KMAC, OTBN, HMAC).
@@ -253,7 +272,7 @@ However, HW does not specifically block such an erase request.
 Meanwhile, the slots with `retain_parent = true` can only be destroyed with explicit erase calls, as advance calls will reject overwriting these slots.
 
 Erase request is valid if the following conditions are satisfied:
-* `CONTROL_SHADOWED.SLOT_DST_SEL` is below `NumInstHwSlot`.
+* The destination slot is a [valid slot selection](#slot-selection).
 * The destination slot is valid (i.e. not empty).
 * keymgr_dpe FSM's working state is `Available`.
 
@@ -283,7 +302,7 @@ All fields other than `key` are overwritten, i.e. none of the previous DPE conte
 
 A load request is valid if all of the following conditions are satisfied:
 * keymgr_dpe FSM's working state is `Available`.
-* `CONTROL_SHADOWED.SLOT_DST_SEL` is below `NumInstHwSlot`.
+* The destination slot is a [valid slot selection](#slot-selection).
 * The destination slot is not valid.
 * The respective root key is marked valid by its source.
 * The operation is not locked through `LOAD_ROOT_KEY_LOCK` or `LOAD_SECONDARY_ROOT_KEY_LOCK` respectively.

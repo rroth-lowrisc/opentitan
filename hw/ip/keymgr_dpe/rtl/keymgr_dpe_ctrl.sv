@@ -433,7 +433,6 @@ module keymgr_dpe_ctrl
                           {EntropyRounds{entropy_i[i]}};
   end
 
-  //SEC_CM: CTRL.KEY.INTEGRITY
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       // TODO(#384): Check writing '0 to policy bits is OK

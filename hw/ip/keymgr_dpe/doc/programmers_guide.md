@@ -6,9 +6,11 @@ Except for the first advance call that initializes keymgr_dpe, this means keymgr
 Similarly, at the end of the operation (when `OP_STATUS` is not `WIP` anymore), it is recommended to check that the operation was successful by reading `ERR_CODE`.
 SW can also read the reported FSM state through `WORKING_STATE` to confirm that keymgr_dpe reaches the expected state.
 
-`CONTROL_SHADOWED.SLOT_SRC_SEL` and `CONTROL_SHADOWED.SLOT_DST_SEL` must select an instantiated slot, i.e. a value below `NumInstHwSlot`.
-Both fields are sized for `NumMaxHwSlot` slots, so they accept larger values.
-An operation that uses a slot selection at or above `NumInstHwSlot` is rejected with `ERR_CODE.INVALID_OP`, and no slot is modified.
+Whenever SW sets `CONTROL_SHADOWED.SLOT_SRC_SEL` or `CONTROL_SHADOWED.SLOT_DST_SEL`, it must write the same value to `SLOT_SRC_SEL_SHADOWED` or `SLOT_DST_SEL_SHADOWED` respectively.
+The selected slot must be instantiated, i.e. a value below `NumInstHwSlot`.
+All four fields are sized for `NumMaxHwSlot` slots, so they accept larger values.
+An operation is rejected with `ERR_CODE.INVALID_OP`, and no slot is modified, if a field pair differs or selects a slot at or above `NumInstHwSlot`.
+See [Hardening](theory_of_operation.md#hardening) for details.
 
 ## Select the KDF engine
 
@@ -47,8 +49,8 @@ Keymgr_DPE is initialized by configuring the following CSR:
 *  Set `START` to initiate the operation.
 
 At the end of the successful first advance call, the UDS is latched into the specified destination slot.
-If `SLOT_DST_SEL` is at or above `NumInstHwSlot`, the call is rejected with `ERR_CODE.INVALID_OP` and keymgr_dpe remains in `Reset` state.
-SW can then correct `SLOT_DST_SEL` and retry.
+If `SLOT_DST_SEL` is at or above `NumInstHwSlot` or differs from `SLOT_DST_SEL_SHADOWED`, the call is rejected with `ERR_CODE.INVALID_OP` and keymgr_dpe remains in `Reset` state.
+SW can then correct both fields and retry.
 Like for the [load root key operations](#load-root-key--load-secondary-root-key), the slot receives the default UDS policy (`allow_child = 1`, `retain_parent = 0`, `allow_keygen = 0`, `exportable = 0`) and the default max key version (`0`), ignoring `SLOT_POLICY` and `MAX_KEY_VER_SHADOWED`.
 
 ## Advance
