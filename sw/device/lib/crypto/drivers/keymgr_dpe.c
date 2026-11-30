@@ -150,22 +150,26 @@ static status_t keymgr_dpe_wait_until_done(void) {
  * @param src source slot for key generation
  * @param dst destination slot for key generation
  */
-#define WRITE_CTRL(dest, operation, src, dst)                              \
-  do {                                                                     \
-    uint32_t ctrl = bitfield_field32_write(                                \
-        0, KEYMGR_DPE_CONTROL_SHADOWED_DEST_SEL_FIELD,                     \
-        KEYMGR_DPE_CONTROL_SHADOWED_DEST_SEL_VALUE_##dest);                \
-    ctrl = bitfield_field32_write(                                         \
-        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_FIELD, src);        \
-    ctrl = bitfield_field32_write(                                         \
-        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_FIELD, dst);        \
-    ctrl = bitfield_bit32_write(                                           \
-        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SW_BINDING_ONLY_BIT, true);      \
-    ctrl = bitfield_field32_write(                                         \
-        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_OPERATION_FIELD,                 \
-        KEYMGR_DPE_CONTROL_SHADOWED_OPERATION_VALUE_##operation##_OUTPUT); \
-    abs_mmio_write32_shadowed(                                             \
-        keymgr_dpe_base() + KEYMGR_DPE_CONTROL_SHADOWED_REG_OFFSET, ctrl); \
+#define WRITE_CTRL(dest, operation, src, dst)                                \
+  do {                                                                       \
+    uint32_t ctrl = bitfield_field32_write(                                  \
+        0, KEYMGR_DPE_CONTROL_SHADOWED_DEST_SEL_FIELD,                       \
+        KEYMGR_DPE_CONTROL_SHADOWED_DEST_SEL_VALUE_##dest);                  \
+    ctrl = bitfield_field32_write(                                           \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_FIELD, src);          \
+    ctrl = bitfield_field32_write(                                           \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_SHADOWED_FIELD, src); \
+    ctrl = bitfield_field32_write(                                           \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_FIELD, dst);          \
+    ctrl = bitfield_field32_write(                                           \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_SHADOWED_FIELD, dst); \
+    ctrl = bitfield_bit32_write(                                             \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SW_BINDING_ONLY_BIT, true);        \
+    ctrl = bitfield_field32_write(                                           \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_OPERATION_FIELD,                   \
+        KEYMGR_DPE_CONTROL_SHADOWED_OPERATION_VALUE_##operation##_OUTPUT);   \
+    abs_mmio_write32_shadowed(                                               \
+        keymgr_dpe_base() + KEYMGR_DPE_CONTROL_SHADOWED_REG_OFFSET, ctrl);   \
   } while (false)
 
 /**
@@ -184,7 +188,11 @@ static status_t keymgr_dpe_wait_until_done(void) {
     ctrl = bitfield_field32_write(                                             \
         ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_FIELD, src);            \
     ctrl = bitfield_field32_write(                                             \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_SHADOWED_FIELD, src);   \
+    ctrl = bitfield_field32_write(                                             \
         ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_FIELD, dst);            \
+    ctrl = bitfield_field32_write(                                             \
+        ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_SHADOWED_FIELD, dst);   \
     ctrl = bitfield_bit32_write(                                               \
         ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SW_BINDING_ONLY_BIT, true);          \
     ctrl = bitfield_field32_write(                                             \

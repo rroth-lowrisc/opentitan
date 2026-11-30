@@ -80,7 +80,13 @@ void sc_keymgr_dpe_control_reg_set(
   ctrl = bitfield_field32_write(
       ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_FIELD, sel_src_slot);
   ctrl = bitfield_field32_write(
+      ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_SHADOWED_FIELD,
+      sel_src_slot);
+  ctrl = bitfield_field32_write(
       ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_FIELD, sel_dst_slot);
+  ctrl = bitfield_field32_write(
+      ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_SHADOWED_FIELD,
+      sel_dst_slot);
   ctrl = bitfield_bit32_write(
       ctrl, KEYMGR_DPE_CONTROL_SHADOWED_SW_BINDING_ONLY_BIT, exl_sw_binding);
 

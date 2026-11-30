@@ -571,6 +571,9 @@ status_t test_err_sw_issued_cmd_in_app(void) {
   reg_control = bitfield_field32_write(
       reg_control, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_FIELD,
       kKeyVersionedParams.slot_src_sel);
+  reg_control = bitfield_field32_write(
+      reg_control, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_SHADOWED_FIELD,
+      kKeyVersionedParams.slot_src_sel);
   mmio_region_write32_shadowed(keymgr_dpe.base_addr,
                                KEYMGR_DPE_CONTROL_SHADOWED_REG_OFFSET,
                                reg_control);
@@ -612,6 +615,9 @@ status_t test_err_sw_pushed_msg_fifo(void) {
       KEYMGR_DPE_CONTROL_SHADOWED_OPERATION_VALUE_GENERATE_HW_OUTPUT);
   reg_control = bitfield_field32_write(
       reg_control, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_FIELD,
+      kKeyVersionedParams.slot_src_sel);
+  reg_control = bitfield_field32_write(
+      reg_control, KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_SHADOWED_FIELD,
       kKeyVersionedParams.slot_src_sel);
   mmio_region_write32_shadowed(keymgr_dpe.base_addr,
                                KEYMGR_DPE_CONTROL_SHADOWED_REG_OFFSET,

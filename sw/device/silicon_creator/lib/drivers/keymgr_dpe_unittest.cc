@@ -69,7 +69,11 @@ class KeymgrDpeTest : public rom_test::RomTest {
             {KEYMGR_DPE_CONTROL_SHADOWED_OPERATION_OFFSET, ops},
             {KEYMGR_DPE_CONTROL_SHADOWED_DEST_SEL_OFFSET, dest},
             {KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_OFFSET, src_slot},
+            {KEYMGR_DPE_CONTROL_SHADOWED_SLOT_SRC_SEL_SHADOWED_OFFSET,
+             src_slot},
             {KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_OFFSET, dst_slot},
+            {KEYMGR_DPE_CONTROL_SHADOWED_SLOT_DST_SEL_SHADOWED_OFFSET,
+             dst_slot},
             {KEYMGR_DPE_CONTROL_SHADOWED_SW_BINDING_ONLY_BIT, sw_binding_only},
         });
   }
