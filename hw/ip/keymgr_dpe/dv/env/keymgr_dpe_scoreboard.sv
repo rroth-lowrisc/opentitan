@@ -118,6 +118,11 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
   // internal key update
   bit compare_internal_key_slot;
   bit check_key_slot_erased;
+  // An erase in the available state overwrites the slot over multiple cycles and stays OpWip until
+  // done. Its result is predicted when the operation starts and applied once OP_STATUS reports
+  // completion, as the scoreboard cannot observe the exact cycle the erase finishes.
+  bit                                    erase_pending;
+  keymgr_dpe_pkg::keymgr_dpe_op_status_e erase_exp_status;
   bit post_disable_compare_key_slots;
   keymgr_dpe_cdi_type_e current_cdi;
 
@@ -767,11 +772,11 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
         // Check in this block
         do_read_check = 1'b0;
 
-        // skip checking cfg_regwen value when it's advance OP in Reset,
+        // skip checking cfg_regwen value when it's advance OP in Reset or an erase,
         // as it's hard to know what exact
         // time OP will complete
-        if (current_state != keymgr_dpe_pkg::StWorkDpeReset ||
-            current_op_status != keymgr_dpe_pkg::OpWip) begin
+        if ((current_state != keymgr_dpe_pkg::StWorkDpeReset ||
+             current_op_status != keymgr_dpe_pkg::OpWip) && !erase_pending) begin
           if (addr_phase_read) begin
             addr_phase_cfg_regwen = current_op_status != keymgr_dpe_pkg::OpWip &&
                                cfg.keymgr_dpe_vif.get_keymgr_dpe_en();
@@ -887,18 +892,13 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
                     );
                   end
                   keymgr_dpe_pkg::OpDpeErase: begin
-                    if (!get_invalid_op()) begin
-                      old_key = current_internal_key[current_key_slot.dst_slot].key;
-                      current_internal_key[current_key_slot.dst_slot] = '0;
-                      current_op_status = keymgr_dpe_pkg::OpDoneSuccess;
-                      // Only check if the destination key slot has been erased instead of the full
-                      // key slot comparison
-                      check_key_slot_erased = 1;
-                    end else begin
-                      current_op_status = keymgr_dpe_pkg::OpDoneFail;
-                      `uvm_info(`gfn, $sformatf("current_op_status set to fail 1"), UVM_MEDIUM)
-                    end
-                    void'(ral.intr_state.predict(.value(1 << int'(IntrOpDone))));
+                    // Both a valid and an invalid erase take multiple cycles, so the status stays
+                    // OpWip. The result is applied in complete_erase().
+                    erase_pending = 1;
+                    erase_exp_status = get_invalid_op() ? keymgr_dpe_pkg::OpDoneFail :
+                                                          keymgr_dpe_pkg::OpDoneSuccess;
+                    `uvm_info(`gfn, $sformatf("Erase started, expected status %s",
+                                              erase_exp_status.name), UVM_MEDIUM)
                   end
                   keymgr_dpe_pkg::OpDpeDisable: begin
                     foreach (current_internal_key[slot]) begin
@@ -950,6 +950,9 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
           // start drops when op is done.
           void'(csr.predict(.value(current_op_status == keymgr_dpe_pkg::OpWip),
                             .kind(UVM_PREDICT_READ)));
+        end else if (data_phase_read && erase_pending) begin
+          // While an erase is pending, the scoreboard doesn't know whether it has finished yet.
+          do_read_check = 1'b0;
         end
       end
       "working_state": begin
@@ -981,8 +984,20 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
         end else if (addr_phase_read) begin
           addr_phase_op_status = current_op_status;
         end else if (data_phase_read) begin
-          if (current_state inside {keymgr_dpe_pkg::StWorkDpeReset,
-                                    keymgr_dpe_pkg::StWorkDpeAvailable}) begin
+          if (erase_pending) begin
+            keymgr_dpe_pkg::keymgr_dpe_op_status_e act_status;
+            `downcast(act_status, item.d_data)
+            // If keymgr_dpe gets disabled during the erase, the result is hard to predict.
+            if (cfg.keymgr_dpe_vif.get_keymgr_dpe_en()) begin
+              `DV_CHECK_EQ(act_status inside {keymgr_dpe_pkg::OpWip, erase_exp_status}, 1,
+                           $sformatf("erase op_status %s, expected %s",
+                                     act_status.name, erase_exp_status.name))
+            end
+            if (act_status inside {keymgr_dpe_pkg::OpDoneSuccess, keymgr_dpe_pkg::OpDoneFail}) begin
+              complete_erase(act_status);
+            end
+          end else if (current_state inside {keymgr_dpe_pkg::StWorkDpeReset,
+                                             keymgr_dpe_pkg::StWorkDpeAvailable}) begin
             // when advance from StWorkDpeReset to StWorkDpeAvailable
             // we don't know how long it will take, it's ok
             // when status is WIP or success
@@ -1099,6 +1114,22 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
       void'(csr.predict(.value(item.d_data), .kind(UVM_PREDICT_READ)));
     end
   endtask
+
+  // Apply the result of a pending erase once OP_STATUS reports that it has completed.
+  virtual function void complete_erase(keymgr_dpe_pkg::keymgr_dpe_op_status_e status);
+    erase_pending = 0;
+    current_op_status = status;
+    if (status == keymgr_dpe_pkg::OpDoneSuccess) begin
+      old_key = current_internal_key[current_key_slot.dst_slot].key;
+      current_internal_key[current_key_slot.dst_slot] = '0;
+      // Only check if the destination key slot has been erased instead of the full
+      // key slot comparison
+      check_key_slot_erased = 1;
+    end else begin
+      `uvm_info(`gfn, "Erase completed with OpDoneFail", UVM_MEDIUM)
+    end
+    void'(ral.intr_state.predict(.value(1 << int'(IntrOpDone))));
+  endfunction
 
   virtual function void latch_otp_key();
     internal_key_shares_t otp_key;
@@ -1823,6 +1854,7 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
     // reset local fifos queues and variables
     current_state         = keymgr_dpe_pkg::StWorkDpeReset;
     current_op_status     = keymgr_dpe_pkg::OpIdle;
+    erase_pending         = 0;
     is_kmac_rsp_err       = 0;
     is_kmac_invalid_data  = 0;
     is_sw_share_corrupted = 0;

@@ -287,6 +287,8 @@ module keymgr_dpe
   logic kmac_fsm_err;
   logic kmac_op_err;
   logic kmac_done_err;
+  logic kmac_digest_valid;
+  logic kmac_digest_consumed;
   logic [Shares-1:0][kmac_pkg::AppDigestW-1:0] kmac_data;
   logic [Shares-1:0][InternalKeyWidth-1:0] kmac_data_truncated;
   logic [ErrLastPos-1:0] err_code;
@@ -451,6 +453,8 @@ module keymgr_dpe
     .kmac_done_err_i(kmac_done_err),
     .kmac_cmd_err_i(kmac_cmd_err),
     .kmac_data_i(kmac_data_truncated),
+    .kmac_digest_valid_i(kmac_digest_valid),
+    .kmac_digest_consumed_o(kmac_digest_consumed),
     .dest_sel_oob_i(dest_sel_oob),
     .slot_src_sel_oob_i(slot_src_sel_oob),
     .slot_dst_sel_oob_i(slot_dst_sel_oob)
@@ -849,6 +853,8 @@ module keymgr_dpe
     .gen_en_i(gen_en),
     .done_o(kmac_done),
     .data_o(kmac_data),
+    .kmac_digest_valid_o(kmac_digest_valid),
+    .kmac_digest_consumed_i(kmac_digest_consumed),
     .kmac_data_o(kmac_app_req),
     .kmac_data_i(kmac_app_rsp),
     .entropy_i(data_rand),

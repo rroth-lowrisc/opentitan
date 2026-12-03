@@ -29,6 +29,8 @@ module keymgr_dpe_kmac_if
   input gen_en_i,
   output logic done_o,
   output logic [Shares-1:0][kmac_pkg::AppDigestW-1:0] data_o,
+  output logic kmac_digest_valid_o,
+  input logic kmac_digest_consumed_i,
 
   // actual connection to kmac
   output kmac_pkg::app_req_t kmac_data_o,
@@ -187,6 +189,8 @@ module keymgr_dpe_kmac_if
     kmac_error_o = '0;
 
     kmac_done_vld = '0;
+    kmac_digest_valid_o = '0;
+    kmac_data_o.rsp_ready = '0;
 
     cmd_chk = 1'b1;
 
@@ -248,8 +252,11 @@ module keymgr_dpe_kmac_if
 
       StOpWait: begin
         kmac_done_vld = 1'b1;
-        if (kmac_data_i.rsp_valid) begin
-          kmac_error_o = kmac_data_i.error;
+        kmac_digest_valid_o = kmac_data_i.rsp_valid;
+        kmac_error_o = kmac_data_i.error && kmac_data_i.rsp_valid;
+
+        if (kmac_digest_consumed_i) begin
+          kmac_data_o.rsp_ready = 1'b1;
           done_o = 1'b1;
           state_d = StClean;
         end
@@ -287,7 +294,7 @@ module keymgr_dpe_kmac_if
   end
 
   // when transaction is not complete, populate the data with random
-  assign data_o = start && done_o ?
+  assign data_o = start && kmac_digest_valid_o ?
                   {kmac_data_i.digest_s1,
                    kmac_data_i.digest_s0} :
                   {{DecoyOutputCopies{entropy_i[1]}},
@@ -343,12 +350,11 @@ module keymgr_dpe_kmac_if
     end
   end
 
-  // Key manager operates on unshared data and accepts digest responses immediately.
+  // Key manager operates on unshared data
   assign kmac_data_o.data_s1   = '0;
   assign kmac_data_o.req_valid = valid;
   assign kmac_data_o.req_last  = last;
   assign kmac_data_o.strb      = strb;
-  assign kmac_data_o.rsp_ready = 1'b1;
 
   // A static interface has no finish response.
   logic unused_kmac_finish_rsp;
