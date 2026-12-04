@@ -142,7 +142,15 @@ task kmac_app_monitor::populate_request_packet(kmac_app_req_packet_item packet);
 endtask
 
 task kmac_app_monitor::populate_response(kmac_app_rsp_item rsp);
-  while (cfg.vif.mon_cb.rsp_valid !== 1'b1) @(cfg.vif.mon_cb);
+  // A response is complete once the host accepts it (rsp_valid and rsp_ready). If this agent is
+  // the host, nothing drives rsp_ready, so take the response as soon as it is valid.
+  if (cfg.vif.if_mode == dv_utils_pkg::Host) begin
+    while (cfg.vif.mon_cb.rsp_valid !== 1'b1) @(cfg.vif.mon_cb);
+  end else begin
+    while (!(cfg.vif.mon_cb.rsp_valid === 1'b1 && cfg.vif.mon_cb.rsp_ready === 1'b1)) begin
+      @(cfg.vif.mon_cb);
+    end
+  end
   rsp.m_digest_s0 = cfg.vif.mon_cb.rsp_digest_s0;
   rsp.m_digest_s1 = cfg.vif.mon_cb.rsp_digest_s1;
   rsp.m_error = cfg.vif.mon_cb.rsp_error;

@@ -184,6 +184,14 @@ interface kmac_app_if
                      !mon_cb.req_valid throughout mon_cb.rsp_valid[->1])
     else `ASSERT_ERROR(NoReqBeforeLastResponse_A)
 
+  // Once a response is valid, it must be held stable until the host accepts it with rsp_ready.
+  // If this interface is in Host mode nothing drives rsp_ready, so the check is skipped.
+  RspStableUntilReady_A:
+    assert property ((if_mode != Host) && rsp_valid && !rsp_ready |=>
+                     rsp_valid && $stable(rsp_digest_s0) && $stable(rsp_digest_s1) &&
+                     $stable(rsp_error))
+    else `ASSERT_ERROR(RspStableUntilReady_A)
+
   // Utility task that waits num_cycles clock cycles and then returns. Returns instantly on reset.
   task automatic wait_cycles(int unsigned num_cycles);
     fork : isolation_fork begin
