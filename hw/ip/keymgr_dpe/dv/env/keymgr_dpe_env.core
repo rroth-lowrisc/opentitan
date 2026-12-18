@@ -27,6 +27,7 @@ filesets:
       - seq_lib/keymgr_dpe_common_vseq.svh: {is_include_file: true}
       - seq_lib/keymgr_dpe_smoke_vseq.svh: {is_include_file: true}
       - seq_lib/keymgr_dpe_sideload_sel_fault_vseq.svh: {is_include_file: true}
+      - seq_lib/keymgr_dpe_slot_update_vseq.svh: {is_include_file: true}
     file_type: systemVerilogSource
 
 generate:

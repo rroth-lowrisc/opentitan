@@ -73,6 +73,25 @@
       name: keymgr_dpe_sideload_sel_fault
       uvm_test_seq: keymgr_dpe_sideload_sel_fault_vseq
     }
+    // TEMP: SLOT_UPDATE fault injection
+    {
+      name: keymgr_dpe_slot_update_occ_inplace
+      uvm_test_seq: keymgr_dpe_slot_update_vseq
+      run_opts: ["+slot_update_err=occ", "+inplace=1"]
+      reseed: 3
+    }
+    {
+      name: keymgr_dpe_slot_update_occ_retain
+      uvm_test_seq: keymgr_dpe_slot_update_vseq
+      run_opts: ["+slot_update_err=occ", "+inplace=0"]
+      reseed: 3
+    }
+    {
+      name: keymgr_dpe_slot_update_verify
+      uvm_test_seq: keymgr_dpe_slot_update_vseq
+      run_opts: ["+slot_update_err=verify"]
+      reseed: 12
+    }
   ]
 
   // List of regressions.
@@ -83,7 +102,10 @@
     }
     {
       name: hardening
-      tests: ["keymgr_dpe_sideload_sel_fault"]
+      tests: ["keymgr_dpe_sideload_sel_fault",
+              "keymgr_dpe_slot_update_occ_inplace",
+              "keymgr_dpe_slot_update_occ_retain",
+              "keymgr_dpe_slot_update_verify"]
     }
   ]
 }
