@@ -92,6 +92,10 @@
       run_opts: ["+slot_update_err=verify"]
       reseed: 12
     }
+    {
+      name: keymgr_dpe_invalid_key
+      uvm_test_seq: keymgr_dpe_invalid_key_vseq
+    }
   ]
 
   // List of regressions.
@@ -105,7 +109,8 @@
       tests: ["keymgr_dpe_sideload_sel_fault",
               "keymgr_dpe_slot_update_occ_inplace",
               "keymgr_dpe_slot_update_occ_retain",
-              "keymgr_dpe_slot_update_verify"]
+              "keymgr_dpe_slot_update_verify",
+              "keymgr_dpe_invalid_key"]
     }
   ]
 }

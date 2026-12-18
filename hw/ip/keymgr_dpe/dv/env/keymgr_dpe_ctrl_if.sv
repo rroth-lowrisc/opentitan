@@ -148,4 +148,38 @@ interface keymgr_dpe_ctrl_if (input clk_i, input rst_ni);
     `uvm_info("keymgr_dpe_ctrl_if",
               $sformatf("Injected verify mismatch (field %0d) in AdvVerify", field), UVM_LOW)
   endtask
+
+  // The value forced onto key_slots_q by set_key_of_slot. A force cannot read an automatic
+  // variable, so it lives here.
+  keymgr_dpe_pkg::keymgr_dpe_slot_t [keymgr_dpe_env_pkg::DvNumInstHwSlot-1:0] forced_key_slots;
+
+  // Store a key into one slot via backdoor, as if the DUT had stored it there. Only call this while
+  // no operation is running.
+  //
+  // The slot register is forced over one rising edge, so that its next value is computed from the
+  // forced one. After the release, the register keeps the key until the DUT writes the slot again.
+  task automatic set_key_of_slot(int unsigned slot,
+                                 keymgr_dpe_env_pkg::internal_key_shares_t key);
+    import keymgr_dpe_env_pkg::DvNumInstHwSlot;
+
+    if (slot >= DvNumInstHwSlot) begin
+      `uvm_error($sformatf("%m"),
+                 $sformatf("Slot index out of range: index is %0d but DvNumInstHwSlot is %0d",
+                           slot, DvNumInstHwSlot))
+      return;
+    end
+
+    @(negedge clk_i);
+    forced_key_slots = keymgr_dpe_ctrl.key_slots_q;
+    forced_key_slots[slot].key = key;
+    force keymgr_dpe_ctrl.key_slots_q = forced_key_slots;
+    @(negedge clk_i);
+    release keymgr_dpe_ctrl.key_slots_q;
+    @(posedge clk_i);
+
+    if (keymgr_dpe_ctrl.key_slots_q[slot].key !== key) begin
+      `uvm_error($sformatf("%m"), $sformatf("Slot %0d did not keep the key written by backdoor",
+                                            slot))
+    end
+  endtask
 endinterface

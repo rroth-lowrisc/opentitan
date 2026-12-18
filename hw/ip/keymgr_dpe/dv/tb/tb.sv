@@ -98,6 +98,74 @@ module tb;
 
   assign keymgr_dpe_if.internal_key_slots = dut.u_ctrl.key_slots_q;
 
+  // Latency of the key check
+  //
+  // u_checks flops the check result of each key share, so `key_vld` reaches the rest of the DUT
+  // one cycle after the key. The DUT only uses `key_vld` while a KDF operation runs, and the
+  // source key is applied before the operation starts to use it. The flop is invisible to the
+  // rest of the DUT if `key_vld` equals the undelayed check in every cycle the DUT uses it.
+  // KeyVldLatencyInvisible_A checks exactly that. KeyInvalidDecoyData_A checks the consequence on
+  // the KMAC interface.
+  //
+  // To check that the test notices a latency that is too long, add +key_vld_extra_delay=<n>
+  // (n > 0) and run keymgr_dpe_invalid_key. This delays `key_vld` by n more cycles. From n = 1 on,
+  // KeyVldLatencyInvisible_A is expected to fail; from n = 2 on, KeyInvalidDecoyData_A as well.
+  localparam int unsigned MaxKeyVldExtraDelay = 8;
+
+  int unsigned key_vld_extra_delay;
+  logic key_vld_undelayed;
+  logic key_vld_rtl;
+  logic key_vld_dly;
+  logic key_vld_used;
+  logic [MaxKeyVldExtraDelay-1:0] key_vld_pipe;
+
+  // The result of the key check without the flop
+  assign key_vld_undelayed = &dut.u_checks.key_chk_d;
+
+  // The result of the key check as computed by the RTL. It is taken from the flops, so that the
+  // force below does not change it.
+  assign key_vld_rtl = &dut.u_checks.key_chk_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) key_vld_pipe <= '0;
+    else        key_vld_pipe <= {key_vld_pipe[MaxKeyVldExtraDelay-2:0], key_vld_rtl};
+  end
+
+  assign key_vld_dly = (key_vld_extra_delay == 0) ? key_vld_rtl :
+                                                    key_vld_pipe[key_vld_extra_delay - 1];
+
+  // The cycles in which the DUT uses `key_vld`: while the KMAC interface sends the data of an
+  // advance or generate operation, and while DEBUG.invalid_key samples it.
+  assign key_vld_used = (dut.u_kmac_if.valid && (dut.adv_en || dut.gen_en)) ||
+                        dut.hw2reg.debug.invalid_key.de;
+
+  initial begin
+    void'($value$plusargs("key_vld_extra_delay=%d", key_vld_extra_delay));
+    if (key_vld_extra_delay > MaxKeyVldExtraDelay) begin
+      `uvm_fatal("tb", $sformatf("+key_vld_extra_delay=%0d exceeds the maximum of %0d",
+                                 key_vld_extra_delay, MaxKeyVldExtraDelay))
+    end
+    if (key_vld_extra_delay > 0) begin
+      `uvm_info("tb", $sformatf("Delay key_vld by %0d more cycle(s)", key_vld_extra_delay),
+                UVM_LOW)
+      force dut.key_vld = key_vld_dly;
+    end
+  end
+
+  // Wherever the DUT uses `key_vld`, it equals the undelayed result of the key check.
+  KeyVldLatencyInvisible_A: assert property (@(posedge clk) disable iff (!rst_n)
+      key_vld_used |-> dut.key_vld == key_vld_undelayed)
+    else `uvm_error("tb", $sformatf({"key_vld (%0b) is used while it differs from the ",
+                                     "undelayed key check (%0b)"},
+                                    dut.key_vld, key_vld_undelayed))
+
+  // While the key check fails, every beat of an advance or generate operation on the KMAC
+  // interface carries decoy data, including the first one.
+  KeyInvalidDecoyData_A: assert property (@(posedge clk) disable iff (!rst_n)
+      dut.u_kmac_if.valid && (dut.adv_en || dut.gen_en) && !key_vld_undelayed |->
+      dut.u_kmac_if.kmac_data_o.data_s0 == dut.u_kmac_if.decoy_data)
+    else `uvm_error("tb", "The KMAC interface sends real data although the key check fails")
+
   initial begin
     // Drive clk and rst_n from clk_rst_if.
     clk_rst_if.set_active();
