@@ -166,6 +166,41 @@ module tb;
       dut.u_kmac_if.kmac_data_o.data_s0 == dut.u_kmac_if.decoy_data)
     else `uvm_error("tb", "The KMAC interface sends real data although the key check fails")
 
+  // TEMP: A KDF digest that fails the share check never becomes visible
+  //
+  // keymgr_dpe_ctrl checks the lower InternalKeyWidth bits of each digest share and flops the
+  // result (digest_check_q). A digest that fails the check must not be written into a key slot,
+  // a sideload slot or the SW output registers, not even for the cycle before the fault wipes
+  // them. keymgr_dpe_invalid_digest provokes such a digest.
+  logic kdf_digest_invalid;
+  assign kdf_digest_invalid = !keymgr_dpe_pkg::valid_key_chk(dut.u_ctrl.kmac_data_i[0]) ||
+                              !keymgr_dpe_pkg::valid_key_chk(dut.u_ctrl.kmac_data_i[1]);
+
+  // Generate operations write the sideload slots and the SW output registers on data_valid.
+  InvalidDigestNotOutput_A: assert property (@(posedge clk) disable iff (!rst_n)
+      dut.data_valid |-> !kdf_digest_invalid)
+    else `uvm_error("tb", "A generate operation outputs a KDF digest that fails the share check")
+
+  // Advance operations store the digest in the destination slot.
+  InvalidDigestNotStored_A: assert property (@(posedge clk) disable iff (!rst_n)
+      dut.u_ctrl.update_sel == keymgr_dpe_pkg::SlotLoadFromKmac |-> !kdf_digest_invalid)
+    else `uvm_error("tb", "An advance operation stores a KDF digest that fails the share check")
+
+  // End-to-end: no sideload slot presents a valid key with an all-zero or all-one share. The KDF
+  // key that kmac_key_o carries during an operation is not a sideload slot and not checked here.
+  `define TB_SIDELOAD_KEY_CHK(NAME, INST)                                                   \
+    NAME: assert property (@(posedge clk) disable iff (!rst_n)                              \
+        dut.u_sideload_ctrl.INST.valid_o |->                                                \
+        ((|dut.u_sideload_ctrl.INST.key_o[0]) && !(&dut.u_sideload_ctrl.INST.key_o[0]) &&  \
+         (|dut.u_sideload_ctrl.INST.key_o[1]) && !(&dut.u_sideload_ctrl.INST.key_o[1])))   \
+      else `uvm_error("tb", `"INST presents a valid key with an all-zero or all-one share`")
+
+  `TB_SIDELOAD_KEY_CHK(SideloadAesKeyValid_A, u_aes_key)
+  `TB_SIDELOAD_KEY_CHK(SideloadKmacKeyValid_A, u_kmac_key)
+  `TB_SIDELOAD_KEY_CHK(SideloadOtbnKeyValid_A, u_otbn_key)
+  `TB_SIDELOAD_KEY_CHK(SideloadHmacKeyValid_A, u_hmac_key)
+  `undef TB_SIDELOAD_KEY_CHK
+
   initial begin
     // Drive clk and rst_n from clk_rst_if.
     clk_rst_if.set_active();

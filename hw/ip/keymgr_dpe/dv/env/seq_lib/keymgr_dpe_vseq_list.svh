@@ -8,3 +8,4 @@
 `include "keymgr_dpe_sideload_sel_fault_vseq.svh"
 `include "keymgr_dpe_slot_update_vseq.svh"
 `include "keymgr_dpe_invalid_key_vseq.svh"
+`include "keymgr_dpe_invalid_digest_vseq.svh"

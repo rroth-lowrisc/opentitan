@@ -661,6 +661,18 @@ interface keymgr_dpe_if(input clk, input rst_n);
     end
   end
 
+  // TEMP: tracking of a KDF digest that fails the share check, see below
+  int unsigned bad_digest_wipe_in;
+  bit bad_digest_seen;
+  // TEMP: While non-zero, check_invalid_key is skipped. After a generate fault the scoreboard
+  // expects the sideload keys to be wiped at the KMAC handshake (ack). The DUT only enters
+  // StCtrlDpeWipe in the cycle after the ack, and the sideload valids drop one more cycle later
+  // (StSideloadWipe). Since the KDF key is withdrawn in StGenVerifyKdfDigest, the stored KMAC
+  // sideload key shows up on kmac_key in the ack cycle, and the 2-cycle delay of the checks
+  // below is one cycle too short. tb.sv separately checks in every cycle that the invalid digest
+  // itself never reaches a sideload slot.
+  int unsigned bad_digest_chk_hold;
+
   // if kmac sideload key is available, switch to it after an operation is completed
   // if not available, de-assert valid after rsp_valid is asserted
   initial begin
@@ -675,6 +687,35 @@ interface keymgr_dpe_if(input clk, input rst_n);
           is_kmac_key_good   <= 0;
         end
       end // kmac_rsp.rsp_valid
+
+      // TEMP: A digest that fails the share check is a fault, and the DUT wipes all sideload
+      // keys. The wipe takes effect at the second clock edge after the digest arrives: advance
+      // operations wipe in StAdvEraseSlot / StAdvStore, generate operations in StCtrlDpeWipe. For
+      // an advance, this is before the KMAC transaction completes and the scoreboard predicts the
+      // wipe. Expect the wipe at the same edge. This runs after the update above, so that its
+      // assignments win.
+      if (bad_digest_chk_hold > 0) bad_digest_chk_hold--;
+      if (!rst_n) begin
+        bad_digest_wipe_in = 0;
+        bad_digest_seen = 0;
+        bad_digest_chk_hold = 0;
+      end else if (bad_digest_wipe_in > 0) begin
+        bad_digest_wipe_in--;
+        if (bad_digest_wipe_in == 0) wipe_sideload_keys();
+      end else if (kmac_rsp.rsp_valid && !bad_digest_seen &&
+                   (kmac_rsp.digest_s0[keymgr_dpe_pkg::InternalKeyWidth-1:0]
+                        inside {'0, '1} ||
+                    kmac_rsp.digest_s1[keymgr_dpe_pkg::InternalKeyWidth-1:0]
+                        inside {'0, '1})) begin
+        bad_digest_seen = 1;
+        // adv_en_o is high in StAdvWaitOnKdf, i.e. in the cycle before this edge.
+        bad_digest_wipe_in = tb.dut.u_ctrl.adv_en_o ? 1 : 2;
+        // Covers the checks up to the 4th edge after this one, at which the DUT has cleared
+        // the sideload valids.
+        bad_digest_chk_hold = 5;
+      end
+      // An advance stalls the digest for several cycles. Only count its first cycle.
+      if (!kmac_rsp.rsp_valid) bad_digest_seen = 0;
     end // forever
   end
 
@@ -734,7 +775,8 @@ interface keymgr_dpe_if(input clk, input rst_n);
       int unsigned width,
       string key_name
   );
-    if (rst_n && valid && en_chk) begin
+    // TEMP: see bad_digest_chk_hold
+    if (rst_n && valid && en_chk && bad_digest_chk_hold == 0) begin
       keymgr_dpe_env_pkg::kmac_digests_t mask =
           {2{kmac_pkg::AppDigestW'((kmac_pkg::AppDigestW'(1) << width) - 1)}};
       foreach (keys_a_array[state, dest]) begin

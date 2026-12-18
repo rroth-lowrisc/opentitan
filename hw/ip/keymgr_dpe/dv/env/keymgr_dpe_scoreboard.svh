@@ -123,6 +123,10 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
 
   // preserve value at TL read address phase and compare it at read data phase
   keymgr_dpe_pkg::keymgr_dpe_op_status_e addr_phase_op_status;
+  // TEMP: Set in the cycle in which the KMAC response updates current_op_status. The DUT updates
+  // OP_STATUS one cycle later, so a read in this cycle may still return OpWip.
+  bit                                op_status_just_updated;
+  bit                                addr_phase_op_status_racy;
   bit                                addr_phase_cfg_regwen;
   keymgr_dpe_pkg::keymgr_dpe_exposed_working_state_e addr_phase_working_state;
   bit                                addr_phase_is_sw_share_corrupted;
@@ -461,6 +465,15 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
     else begin
       current_op_status = keymgr_dpe_pkg::OpDoneSuccess;
     end
+
+    // TEMP: see op_status_just_updated
+    op_status_just_updated = 1'b1;
+    fork
+      begin
+        cfg.clk_rst_vif.wait_clks(1);
+        op_status_just_updated = 1'b0;
+      end
+    join_none
 
     if (cfg.en_cov && cfg.keymgr_dpe_vif.get_keymgr_dpe_en()) begin
       keymgr_dpe_pkg::keymgr_dpe_key_dest_e dest = keymgr_dpe_pkg::keymgr_dpe_key_dest_e'(
@@ -987,6 +1000,7 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
           `downcast(current_op_status, int'(current_op_status) & ~item.a_data);
         end else if (addr_phase_read) begin
           addr_phase_op_status = current_op_status;
+          addr_phase_op_status_racy = op_status_just_updated;
         end else if (data_phase_read) begin
           if (current_state inside {keymgr_dpe_pkg::StWorkDpeReset,
                                     keymgr_dpe_pkg::StWorkDpeAvailable}) begin
@@ -1026,6 +1040,9 @@ class keymgr_dpe_scoreboard extends cip_base_scoreboard #(
               if (!edn_fifos[0].used() > 0)
                 `uvm_error(`gfn, $sformatf("edn_fifos[0].used() is not > 0"))
             end
+          end else if (addr_phase_op_status_racy) begin
+            // TEMP: e.g. a fault moved current_state to Invalid in the cycle of the read
+            `DV_CHECK_EQ(item.d_data inside {addr_phase_op_status, keymgr_dpe_pkg::OpWip}, 1)
           end else begin
             `DV_CHECK_EQ(item.d_data, addr_phase_op_status)
           end

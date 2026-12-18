@@ -42,7 +42,8 @@ class keymgr_dpe_invalid_key_vseq extends keymgr_dpe_base_vseq;
   // The intact key of the source slot while it holds an invalid one
   keymgr_dpe_env_pkg::internal_key_shares_t saved_key;
 
-  task body();
+  // Load the UDS and derive test_src_slot from it, with the policy above. test_dst_slot is empty.
+  virtual task setup_src_slot();
     // Load the UDS into slot 0.
     src_slot = 0;
     dst_slot = 0;
@@ -58,6 +59,10 @@ class keymgr_dpe_invalid_key_vseq extends keymgr_dpe_base_vseq;
     test_src_slot = dst_slot;
     test_dst_slot = dst_slot + 1;
     `DV_CHECK_EQ(cfg.keymgr_dpe_vif.internal_key_slots[test_src_slot].valid, 1)
+  endtask
+
+  task body();
+    setup_src_slot();
 
     for (int unsigned i = 0; i < num_trans; i++) begin
       bit bad_key;
