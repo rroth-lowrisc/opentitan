@@ -69,6 +69,10 @@
       name: keymgr_dpe_smoke
       uvm_test_seq: keymgr_dpe_smoke_vseq
     }
+    {
+      name: keymgr_dpe_sideload_sel_fault
+      uvm_test_seq: keymgr_dpe_sideload_sel_fault_vseq
+    }
   ]
 
   // List of regressions.
@@ -76,6 +80,10 @@
     {
       name: smoke
       tests: ["keymgr_dpe_smoke"]
+    }
+    {
+      name: hardening
+      tests: ["keymgr_dpe_sideload_sel_fault"]
     }
   ]
 }
